@@ -2603,10 +2603,13 @@ describe('computeTopProducts', () => {
       { productId: 'p2', productName: 'Coca-Cola', quantity: 38, subtotal: 57000 },
       { productId: 'p3', productName: 'Fanta', quantity: 5, subtotal: 7500 },
     ];
+    // p1 (Primus) totals 30+17=47 units, p2 (Coca-Cola) totals 38 — 47 > 38,
+    // so Primus sorts first under "descending by qty". p3 (Fanta, 5) is
+    // excluded by the limit of 2.
     const result = computeTopProducts(items, 2);
     expect(result).toEqual([
-      { productId: 'p2', name: 'Coca-Cola', qty: 38, revenue: 57000 },
       { productId: 'p1', name: 'Primus', qty: 47, revenue: 94000 },
+      { productId: 'p2', name: 'Coca-Cola', qty: 38, revenue: 57000 },
     ]);
   });
 
