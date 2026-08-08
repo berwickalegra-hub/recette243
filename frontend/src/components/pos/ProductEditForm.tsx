@@ -6,7 +6,7 @@ import { Toggle } from '@/components/ui/Toggle';
 import { Button } from '@/components/ui/Button';
 import { posApi } from '@/lib/posApi';
 import { formatPrice } from '@/lib/utils';
-import type { PosProduct } from './pos-data';
+import type { PosProduct } from './product-types';
 
 export function ProductEditForm({
   product,

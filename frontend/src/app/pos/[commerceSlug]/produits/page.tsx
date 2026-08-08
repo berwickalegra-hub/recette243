@@ -8,7 +8,7 @@ import { ProductEditForm } from '@/components/pos/ProductEditForm';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { posApi } from '@/lib/posApi';
-import type { PosProduct } from '@/components/pos/pos-data';
+import type { PosProduct } from '@/components/pos/product-types';
 
 interface ApiProduct {
   id: string;

@@ -1,5 +1,10 @@
 import { cn, formatPrice } from '@/lib/utils';
-import type { POS_REPORT_ROWS } from './pos-data';
+
+interface ReportRow {
+  name: string;
+  qty: number;
+  total: number;
+}
 
 export function ReportTable({
   rows,
@@ -7,7 +12,7 @@ export function ReportTable({
   totalAmount,
   totalRowTone = 'secondary',
 }: {
-  rows: typeof POS_REPORT_ROWS;
+  rows: ReportRow[];
   totalQty: number;
   totalAmount: number;
   totalRowTone?: 'secondary' | 'primary';

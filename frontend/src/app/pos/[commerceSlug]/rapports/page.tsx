@@ -1,21 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
 import { PosShell } from '@/components/pos/PosShell';
 import { Icon } from '@/components/ui/Icon';
 import { Button } from '@/components/ui/Button';
 import { ReportTable } from '@/components/pos/ReportTable';
-import { cn, formatPrice } from '@/lib/utils';
-import { POS_REPORT_ROWS } from '@/components/pos/pos-data';
+import { posApi } from '@/lib/posApi';
+import { formatPrice } from '@/lib/utils';
 
-const PERIODS = ['Jour', 'Semaine', 'Mois'];
-const REPORT_DATE = 'Lundi 14 juillet 2025';
-const TOTAL_QTY = POS_REPORT_ROWS.reduce((s, r) => s + r.qty, 0);
-const TOTAL_AMOUNT = POS_REPORT_ROWS.reduce((s, r) => s + r.total, 0);
+interface ReportSummary {
+  date: string;
+  summary: { totalAmount: number; salesCount: number; avgBasket: number };
+  topProducts: { productId: string; name: string; qty: number; revenue: number }[];
+}
 
 export default function RapportsPage() {
-  const [period, setPeriod] = useState(PERIODS[0]);
+  const { commerceSlug } = useParams<{ commerceSlug: string }>();
+  const [report, setReport] = useState<ReportSummary | null>(null);
   const [generated, setGenerated] = useState(false);
+
+  useEffect(() => {
+    posApi<ReportSummary>(commerceSlug, '/reports/summary').then(setReport);
+  }, [commerceSlug]);
+
+  if (!report) {
+    return (
+      <PosShell title="Rapports">
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">Chargement…</p>
+      </PosShell>
+    );
+  }
+
+  const rows = report.topProducts.map((p) => ({ name: p.name, qty: p.qty, total: p.revenue }));
+  const reportDateLabel = new Date(`${report.date}T00:00:00`).toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   if (generated) {
     return (
@@ -27,17 +50,17 @@ export default function RapportsPage() {
             </div>
             <div>
               <p className="font-headings text-2xl font-bold text-foreground">Rapport généré !</p>
-              <p className="mt-1 text-sm text-muted-foreground">{REPORT_DATE}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{reportDateLabel}</p>
             </div>
           </div>
 
           <div className="bg-surface border-border overflow-hidden rounded-lg border">
             <div className="bg-secondary border-border border-b px-4 py-4">
               <p className="font-headings text-base font-bold text-foreground">Dépôt Mbote</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">Rapport du 14 juillet 2025</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Rapport du {reportDateLabel}</p>
               <div className="mt-3 flex items-baseline gap-1">
                 <span className="font-headings text-2xl font-bold text-primary">
-                  {formatPrice(TOTAL_AMOUNT)}
+                  {formatPrice(report.summary.totalAmount)}
                 </span>
                 <span className="text-primary text-sm font-medium">FC</span>
               </div>
@@ -46,20 +69,22 @@ export default function RapportsPage() {
             <div className="border-border grid grid-cols-2 gap-3 border-b px-4 py-3">
               <div className="bg-background rounded-md px-3 py-2">
                 <p className="text-xs text-muted-foreground">Ventes</p>
-                <p className="font-headings text-lg font-bold text-foreground">63</p>
+                <p className="font-headings text-lg font-bold text-foreground">
+                  {report.summary.salesCount}
+                </p>
               </div>
               <div className="bg-background rounded-md px-3 py-2">
                 <p className="text-xs text-muted-foreground">Panier moyen</p>
                 <p className="font-headings text-lg font-bold text-foreground">
-                  {formatPrice(3254)} FC
+                  {formatPrice(report.summary.avgBasket)} FC
                 </p>
               </div>
             </div>
 
             <ReportTable
-              rows={POS_REPORT_ROWS}
-              totalQty={TOTAL_QTY}
-              totalAmount={TOTAL_AMOUNT}
+              rows={rows}
+              totalQty={report.summary.salesCount}
+              totalAmount={report.summary.totalAmount}
               totalRowTone="primary"
             />
           </div>
@@ -70,7 +95,7 @@ export default function RapportsPage() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-headings truncate text-sm font-bold text-foreground">
-                Rapport_14072025.pdf
+                Rapport_{report.date}.pdf
               </p>
               <p className="text-xs text-muted-foreground">Dans les Téléchargements</p>
             </div>
@@ -93,45 +118,10 @@ export default function RapportsPage() {
   return (
     <PosShell title="Rapports">
       <div className="flex flex-col gap-4 px-4 pb-4 pt-4 md:mx-auto md:max-w-2xl md:px-0 md:py-6">
-        <div>
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Période
-          </p>
-          <div className="bg-muted flex gap-1 rounded-lg p-1">
-            {PERIODS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setPeriod(tab)}
-                className={cn(
-                  'flex-1 rounded-md py-2 text-sm font-medium',
-                  tab === period ? 'bg-surface text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Jour précédent"
-            className="bg-surface border-border flex h-11 w-11 items-center justify-center rounded-lg border text-muted-foreground"
-          >
-            <Icon i="chevron-left" size={18} />
-          </button>
           <div className="bg-surface border-border flex h-11 flex-1 items-center justify-center rounded-lg border">
-            <span className="text-sm font-medium text-foreground">{REPORT_DATE}</span>
+            <span className="text-sm font-medium text-foreground">{reportDateLabel}</span>
           </div>
-          <button
-            type="button"
-            aria-label="Jour suivant"
-            className="bg-surface border-border flex h-11 w-11 items-center justify-center rounded-lg border text-muted-foreground"
-          >
-            <Icon i="chevron-right" size={18} />
-          </button>
         </div>
 
         <Button size="md" onClick={() => setGenerated(true)}>
@@ -144,11 +134,11 @@ export default function RapportsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="font-headings text-base font-bold text-foreground">Dépôt Mbote</p>
-                <p className="text-xs text-muted-foreground">Rapport du 14 juillet 2025</p>
+                <p className="text-xs text-muted-foreground">Rapport du {reportDateLabel}</p>
               </div>
               <div className="text-right">
                 <p className="font-headings text-xl font-bold text-primary">
-                  {formatPrice(TOTAL_AMOUNT)} FC
+                  {formatPrice(report.summary.totalAmount)} FC
                 </p>
                 <p className="text-xs text-muted-foreground">Total des ventes</p>
               </div>
@@ -157,18 +147,24 @@ export default function RapportsPage() {
             <div className="mt-3 grid grid-cols-2 gap-2">
               <div className="bg-background rounded-md px-3 py-2">
                 <p className="text-xs text-muted-foreground">Nombre de ventes</p>
-                <p className="font-headings text-lg font-bold text-foreground">63</p>
+                <p className="font-headings text-lg font-bold text-foreground">
+                  {report.summary.salesCount}
+                </p>
               </div>
               <div className="bg-background rounded-md px-3 py-2">
                 <p className="text-xs text-muted-foreground">Panier moyen</p>
                 <p className="font-headings text-lg font-bold text-foreground">
-                  {formatPrice(3254)} FC
+                  {formatPrice(report.summary.avgBasket)} FC
                 </p>
               </div>
             </div>
           </div>
 
-          <ReportTable rows={POS_REPORT_ROWS} totalQty={TOTAL_QTY} totalAmount={TOTAL_AMOUNT} />
+          <ReportTable
+            rows={rows}
+            totalQty={report.summary.salesCount}
+            totalAmount={report.summary.totalAmount}
+          />
         </div>
 
         <Button variant="outline" onClick={() => window.print()}>

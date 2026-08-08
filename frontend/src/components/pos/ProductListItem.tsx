@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { Icon } from '@/components/ui/Icon';
 import { formatPrice } from '@/lib/utils';
-import type { PosProduct } from './pos-data';
+import type { PosProduct } from './product-types';
 
 export function ProductListItem({ product, onEdit }: { product: PosProduct; onEdit: () => void }) {
   const { name, price, stock, active, lowStock } = product;
