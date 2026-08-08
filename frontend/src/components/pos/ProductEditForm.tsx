@@ -4,18 +4,37 @@ import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { Toggle } from '@/components/ui/Toggle';
 import { Button } from '@/components/ui/Button';
+import { posApi } from '@/lib/posApi';
 import { formatPrice } from '@/lib/utils';
 import type { PosProduct } from './pos-data';
 
 export function ProductEditForm({
   product,
   onClose,
+  onSaved,
+  commerceSlug,
 }: {
-  product: PosProduct;
+  product: PosProduct & { id: string };
   onClose: () => void;
+  onSaved: () => void;
+  commerceSlug: string;
 }) {
   const [trackStock, setTrackStock] = useState(product.stock !== null);
   const [active, setActive] = useState(product.active);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await posApi(commerceSlug, `/products/${product.id}`, {
+        method: 'PATCH',
+        body: { trackStock, active },
+      });
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div className="bg-surface border-border mx-4 mt-5 overflow-hidden rounded-lg border md:mx-10">
@@ -95,7 +114,9 @@ export function ProductEditForm({
         </div>
 
         <div className="mt-1">
-          <Button onClick={onClose}>Enregistrer les modifications</Button>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? 'Enregistrement…' : 'Enregistrer les modifications'}
+          </Button>
         </div>
       </div>
     </div>
