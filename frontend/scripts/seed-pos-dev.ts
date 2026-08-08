@@ -5,9 +5,17 @@
 // Run with: pnpm --filter frontend run seed:pos-dev
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { hashPin } from '../src/lib/server/auth/pin';
 
 const prisma = new PrismaClient();
+
+// hashPin (src/lib/server/auth/pin.ts) is guarded by `import 'server-only'`,
+// which throws when loaded outside Next's bundler (this script runs under
+// bare tsx) — mirrors seed-dev.ts's own precedent of hashing inline with
+// bcryptjs instead of importing the server-only-guarded helper.
+const PIN_BCRYPT_COST = 12;
+function hashPin(plain: string): Promise<string> {
+  return bcrypt.hash(plain, PIN_BCRYPT_COST);
+}
 
 const PATRON_EMAIL = 'patron@recette243.test';
 const PATRON_PASSWORD = 'ChangeMe123!';
