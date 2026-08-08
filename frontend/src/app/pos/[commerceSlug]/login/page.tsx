@@ -1,21 +1,24 @@
 'use client';
 
-import { useRouter, useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { posHref } from '@/components/pos/nav-items';
+import { posApi, storePosCsrfToken } from '@/lib/posApi';
+import { ApiError } from '@/lib/api';
 
 const PIN_LENGTH = 4;
 const NUMPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
 
 export default function LoginPage() {
   const router = useRouter();
-  const params = useParams<{ commerceSlug: string }>();
-  const commerceSlug = params.commerceSlug;
+  const { commerceSlug } = useParams<{ commerceSlug: string }>();
   const [pin, setPin] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   function pressKey(key: string) {
-    if (key === '') return;
+    if (key === '' || submitting) return;
+    setError(null);
     if (key === '⌫') {
       setPin((p) => p.slice(0, -1));
       return;
@@ -23,9 +26,33 @@ export default function LoginPage() {
     setPin((p) => (p.length < PIN_LENGTH ? p + key : p));
   }
 
-  function handleConnexion() {
-    // Mock only — no real auth call yet. See .planning/banani/recette243-pos.md.
-    if (pin.length === PIN_LENGTH) router.push(posHref(commerceSlug, 'vente'));
+  async function handleConnexion() {
+    if (pin.length !== PIN_LENGTH || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await posApi<{ employee: { id: string; name: string; role: string } }>(
+        commerceSlug,
+        '/auth/login',
+        { method: 'POST', body: { pin } },
+      );
+      const meRes = await fetch(`/api/pos/${commerceSlug}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const meJson = (await meRes.json()) as { csrfToken?: string };
+      if (meJson.csrfToken) storePosCsrfToken(meJson.csrfToken);
+      router.push(`/pos/${commerceSlug}/vente`);
+    } catch (err) {
+      setPin('');
+      if (err instanceof ApiError && err.code === 'LOCKED_OUT') {
+        setError('Compte temporairement verrouillé. Contactez votre patron.');
+      } else {
+        setError('Code incorrect.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -55,6 +82,8 @@ export default function LoginPage() {
             ))}
           </div>
 
+          {error && <p className="text-accent text-sm font-medium">{error}</p>}
+
           <div className="mt-2 grid w-full max-w-xs grid-cols-3 gap-3">
             {NUMPAD_KEYS.map((key, idx) => (
               <button
@@ -77,7 +106,11 @@ export default function LoginPage() {
           </div>
 
           <div className="w-full max-w-xs">
-            <Button size="lg" onClick={handleConnexion} disabled={pin.length !== PIN_LENGTH}>
+            <Button
+              size="lg"
+              onClick={handleConnexion}
+              disabled={pin.length !== PIN_LENGTH || submitting}
+            >
               Connexion
             </Button>
           </div>
