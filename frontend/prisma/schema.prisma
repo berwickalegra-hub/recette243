@@ -104,6 +104,8 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  commerce  Commerce?
+
   @@index([ownerId])
 }
 
@@ -331,4 +333,115 @@ model Withdrawal {
   @@index([userId, requestedAt])
   @@index([status, requestedAt])
   @@index([provider, providerPayoutId])
+}
+
+// ───────────────────────────────────────────────────────────────────────
+// Recette243 POS — opt-in domain models layered on the generic
+// Organization multi-tenancy primitive (CLAUDE.md: "apps that need orgs
+// add organizationId case by case").
+//
+// Commerce is the 1:1 POS satellite of one Organization (one depot).
+// PosEmployee is a SEPARATE identity type from User: floor staff
+// authenticate with a 4-digit PIN only (see lib/server/pos/session.ts)
+// and never need an email/password/OAuth account. The Organization
+// OWNER keeps a normal User account (email/password) for billing and the
+// app-wide admin back-office — PosEmployee rows with role="PATRON" are
+// how that same person operates the register day-to-day.
+// ───────────────────────────────────────────────────────────────────────
+model Commerce {
+  id             String       @id @default(cuid())
+  slug           String       @unique
+  name           String
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  currency       String       @default("CDF") // ISO 4217 — Congolese Franc, rendered "FC" in the UI
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  employees PosEmployee[]
+  products  Product[]
+  sales     Sale[]
+
+  @@index([organizationId])
+}
+
+// PIN is bcrypt-hashed at cost 12 via the existing lib/server/auth/pin.ts
+// hashPin/verifyPin helper (same cost as auth.ts:137 hashPassword — CD-01
+// timing-consistency reasoning applies here too). Lockout state lives on
+// the row itself (see lib/server/pos/pin-lockout.ts) rather than Redis,
+// since POS teams are small (a handful of employees per commerce) and the
+// login route already re-reads employees from the DB per attempt.
+model PosEmployee {
+  id             String    @id @default(cuid())
+  commerceId     String
+  commerce       Commerce  @relation(fields: [commerceId], references: [id], onDelete: Cascade)
+  name           String
+  role           String    @default("VENDEUR") // PATRON | VENDEUR — PATRON rank > VENDEUR
+  pinHash        String
+  active         Boolean   @default(true)
+  pinAttempts    Int       @default(0)
+  pinLockedUntil DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sales Sale[]
+
+  @@index([commerceId])
+  @@index([commerceId, active])
+}
+
+model Product {
+  id                String   @id @default(cuid())
+  commerceId        String
+  commerce          Commerce @relation(fields: [commerceId], references: [id], onDelete: Cascade)
+  name              String
+  price             Int // smallest currency unit — never a decimal (CLAUDE.md invariant)
+  trackStock        Boolean  @default(false)
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(10)
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  saleItems SaleItem[]
+
+  @@index([commerceId])
+  @@index([commerceId, active])
+}
+
+// totalAmount is the server-computed sum of SaleItem.subtotal — never
+// trust a client-sent total (mirrors the Order/Withdrawal integer-amount
+// invariant). employeeId uses onDelete: Restrict so a sale's audit trail
+// survives even if the employee row is later deactivated/removed.
+model Sale {
+  id          String      @id @default(cuid())
+  commerceId  String
+  commerce    Commerce    @relation(fields: [commerceId], references: [id], onDelete: Cascade)
+  employeeId  String
+  employee    PosEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  totalAmount Int
+  currency    String      @default("CDF")
+  createdAt   DateTime    @default(now())
+
+  items SaleItem[]
+
+  @@index([commerceId, createdAt])
+  @@index([employeeId, createdAt])
+}
+
+// productName/unitPrice are snapshots taken at sale time — a later price
+// change or product rename must never rewrite historical sales.
+model SaleItem {
+  id          String   @id @default(cuid())
+  saleId      String
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName String
+  unitPrice   Int
+  quantity    Int
+  subtotal    Int
+
+  @@index([saleId])
+  @@index([productId])
 }
