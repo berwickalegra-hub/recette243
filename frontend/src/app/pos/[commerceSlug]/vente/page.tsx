@@ -1,64 +1,93 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useParams } from 'next/navigation';
 import { PosShell } from '@/components/pos/PosShell';
 import { SaleProductCard } from '@/components/pos/SaleProductCard';
 import { CartItemRow } from '@/components/pos/CartItemRow';
 import { Button } from '@/components/ui/Button';
+import { posApi } from '@/lib/posApi';
 import { formatPrice } from '@/lib/utils';
 
-const PRODUCTS = [
-  { name: 'Coca-Cola 50cl', price: 1500 },
-  { name: 'Primus 65cl', price: 2000 },
-  { name: 'Fanta Orange', price: 1500 },
-  { name: 'Eau Minérale', price: 500 },
-  { name: 'Skol 33cl', price: 1200 },
-  { name: 'Maltina 33cl', price: 1800 },
-  { name: 'Sprite 50cl', price: 1500 },
-  { name: 'Ndeko 65cl', price: 1800 },
-];
+interface ApiProduct {
+  id: string;
+  name: string;
+  price: number;
+  active: boolean;
+}
 
 export default function VentePage() {
-  const [cart, setCart] = useState<Record<string, number>>({
-    'Coca-Cola 50cl': 3,
-    'Primus 65cl': 1,
-  });
+  const { commerceSlug } = useParams<{ commerceSlug: string }>();
+  const [products, setProducts] = useState<ApiProduct[] | null>(null);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const data = await posApi<{ items: ApiProduct[] }>(commerceSlug, '/products');
+    setProducts(data.items.filter((p) => p.active));
+  }, [commerceSlug]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const cartEntries = useMemo(
     () =>
-      PRODUCTS.filter((p) => (cart[p.name] ?? 0) > 0).map((p) => ({
-        ...p,
-        qty: cart[p.name] ?? 0,
-      })),
-    [cart],
+      (products ?? [])
+        .filter((p) => (cart[p.id] ?? 0) > 0)
+        .map((p) => ({ ...p, qty: cart[p.id] ?? 0 })),
+    [products, cart],
   );
   const total = cartEntries.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const cartCount = cartEntries.length;
 
-  function addToCart(name: string) {
-    setCart((c) => ({ ...c, [name]: (c[name] ?? 0) + 1 }));
+  function addToCart(id: string) {
+    setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }));
   }
-
-  function increment(name: string) {
-    setCart((c) => ({ ...c, [name]: (c[name] ?? 0) + 1 }));
+  function increment(id: string) {
+    setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }));
   }
-
-  function decrement(name: string) {
+  function decrement(id: string) {
     setCart((c) => {
-      const next = (c[name] ?? 0) - 1;
-      if (next > 0) return { ...c, [name]: next };
+      const next = (c[id] ?? 0) - 1;
+      if (next > 0) return { ...c, [id]: next };
       const rest = { ...c };
-      delete rest[name];
+      delete rest[id];
+      return rest;
+    });
+  }
+  function remove(id: string) {
+    setCart((c) => {
+      const rest = { ...c };
+      delete rest[id];
       return rest;
     });
   }
 
-  function remove(name: string) {
-    setCart((c) => {
-      const rest = { ...c };
-      delete rest[name];
-      return rest;
-    });
+  async function handleValider() {
+    if (cartEntries.length === 0 || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await posApi(commerceSlug, '/sales', {
+        method: 'POST',
+        body: { items: cartEntries.map((item) => ({ productId: item.id, quantity: item.qty })) },
+      });
+      setCart({});
+      await load(); // refresh stock-derived active/prices
+    } catch {
+      setError('Vente impossible — vérifiez le stock et réessayez.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!products) {
+    return (
+      <PosShell title="Vente">
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">Chargement…</p>
+      </PosShell>
+    );
   }
 
   return (
@@ -69,13 +98,13 @@ export default function VentePage() {
             Produits
           </p>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            {PRODUCTS.map((p) => (
+            {products.map((p) => (
               <SaleProductCard
-                key={p.name}
+                key={p.id}
                 name={p.name}
                 price={p.price}
-                inCart={(cart[p.name] ?? 0) > 0}
-                onClick={() => addToCart(p.name)}
+                inCart={(cart[p.id] ?? 0) > 0}
+                onClick={() => addToCart(p.id)}
               />
             ))}
           </div>
@@ -87,7 +116,7 @@ export default function VentePage() {
               Panier
             </p>
             <span className="bg-primary text-primary-foreground rounded-full px-2 py-0.5 text-xs font-bold">
-              {cartCount}
+              {cartEntries.length}
             </span>
           </div>
 
@@ -99,17 +128,19 @@ export default function VentePage() {
             <div className="px-3">
               {cartEntries.map((item) => (
                 <CartItemRow
-                  key={item.name}
+                  key={item.id}
                   name={item.name}
                   price={item.price}
                   qty={item.qty}
-                  onIncrement={() => increment(item.name)}
-                  onDecrement={() => decrement(item.name)}
-                  onRemove={() => remove(item.name)}
+                  onIncrement={() => increment(item.id)}
+                  onDecrement={() => decrement(item.id)}
+                  onRemove={() => remove(item.id)}
                 />
               ))}
             </div>
           )}
+
+          {error && <p className="px-3 pb-2 text-xs text-accent">{error}</p>}
 
           <div className="flex items-center justify-between px-3 pb-2 pt-3">
             <span className="text-sm font-medium text-muted-foreground">Total à payer</span>
@@ -122,8 +153,12 @@ export default function VentePage() {
           </div>
 
           <div className="px-3 pb-3">
-            <Button size="lg" disabled={cartCount === 0}>
-              Valider la vente — {formatPrice(total)} FC
+            <Button
+              size="lg"
+              disabled={cartEntries.length === 0 || submitting}
+              onClick={handleValider}
+            >
+              {submitting ? 'Enregistrement…' : `Valider la vente — ${formatPrice(total)} FC`}
             </Button>
           </div>
         </div>
